@@ -12,6 +12,7 @@
     "start:dev": "nest start --watch",
     "start:debug": "nest start --debug --watch",
     "start:prod": "node dist/main",
+    "resync:request": "node dist/scripts/request-resync.js",
     "lint": "eslint {src,test}/*.ts {src,test}/**/*.ts {src,test}/**/**/*.ts",
     "lint:fix": "eslint {src,test}/*.ts {src,test}/**/*.ts {src,test}/**/**/*.ts --fix"
   },
