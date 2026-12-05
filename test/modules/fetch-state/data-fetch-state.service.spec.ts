@@ -3,6 +3,7 @@ import { TypeOrmModule } from '@nestjs/typeorm';
 import { SingleFetchConfig } from 'src/modules/data-fetcher/load-blockchain-config.service';
 import { DataFetchState } from 'src/modules/fetch-state/data-fetch-state.entity';
 import { DataFetchStateService } from 'src/modules/fetch-state/data-fetch-state.service';
+import { TokenBalance } from 'src/modules/token-balance/token-balance.entity';
 import { getConnectionOptions } from 'test/test-utils';
 
 const FETCH_CONFIG: SingleFetchConfig = {
@@ -22,7 +23,7 @@ describe('DataFetchStateService', () => {
       imports: [
         TypeOrmModule.forRoot({
           ...options,
-          entities: [DataFetchState],
+          entities: [DataFetchState, TokenBalance],
         }),
         TypeOrmModule.forFeature([DataFetchState]),
       ],
@@ -63,6 +64,7 @@ describe('DataFetchStateService', () => {
         latestIndexedBlockNumber: 0,
         latestIndexedBlockTimestamp: 0,
         isActive: true,
+        resyncRequested: false,
       });
     });
 
@@ -94,6 +96,7 @@ describe('DataFetchStateService', () => {
         latestIndexedBlockNumber: 888,
         latestIndexedBlockTimestamp: 9999,
         isActive: true,
+        resyncRequested: false,
       });
     });
   });
@@ -164,6 +167,7 @@ describe('DataFetchStateService', () => {
         latestIndexedBlockNumber: 0,
         latestIndexedBlockTimestamp: 0,
         isActive: true,
+        resyncRequested: false,
       });
     });
   });
@@ -274,6 +278,78 @@ describe('DataFetchStateService', () => {
       const leastIndexedBlockNumber =
         await service.getLeastIndexedBlocksTimestamp();
       expect(leastIndexedBlockNumber).toEqual(0);
+    });
+  });
+  describe('resync', () => {
+    const OTHER_NETWORK = 100;
+
+    const saveBalance = (address: string, network: number) => {
+      const balance = new TokenBalance();
+      balance.address = address;
+      balance.balance = '1000';
+      balance.network = network;
+      balance.timeRange = '[2024-01-01T00:00:00.000Z,)';
+      balance.blockRange = '[1,)';
+      return service.dataFetchStateRepository.manager.save(balance);
+    };
+
+    beforeEach(async () => {
+      await service.dataFetchStateRepository.manager.delete(TokenBalance, {
+        address: '0xresync',
+      });
+    });
+
+    it('flags every fetch state of the network and reports 0 for an unknown one', async () => {
+      const id = await service.initializeFetchConfig(FETCH_CONFIG);
+
+      expect(await service.requestResync(FETCH_CONFIG.network)).toEqual(1);
+      expect(await service.requestResync(999999)).toEqual(0);
+
+      const state = await service.getFetchState(id);
+      expect(state.resyncRequested).toEqual(true);
+    });
+
+    it('does not flag an inactive fetch state', async () => {
+      const id = await service.initializeFetchConfig(FETCH_CONFIG);
+      await service.resetFetchStatesActiveStatus();
+
+      expect(await service.requestResync(FETCH_CONFIG.network)).toEqual(0);
+
+      const state = await service.getFetchState(id);
+      expect(state.resyncRequested).toEqual(false);
+    });
+
+    it("deletes only that network's balances and rewinds the fetch state", async () => {
+      const id = await service.initializeFetchConfig(FETCH_CONFIG);
+      await service.dataFetchStateRepository.update(
+        { id },
+        {
+          lastUpdateTime: 1000,
+          lastBlockNumber: 200,
+          paginationSkip: 300,
+          latestIndexedBlockNumber: 888,
+          latestIndexedBlockTimestamp: 9999,
+          resyncRequested: true,
+        },
+      );
+      await saveBalance('0xresync', FETCH_CONFIG.network);
+      await saveBalance('0xresync', OTHER_NETWORK);
+
+      await service.resetForResync(id, FETCH_CONFIG.network);
+
+      const remaining = await service.dataFetchStateRepository.manager.find(
+        TokenBalance,
+        { where: { address: '0xresync' } },
+      );
+      expect(remaining.map(row => row.network)).toEqual([OTHER_NETWORK]);
+      expect(await service.getFetchState(id)).toMatchObject({
+        lastUpdateTime: 0,
+        lastBlockNumber: 0,
+        paginationSkip: 0,
+        latestIndexedBlockNumber: 0,
+        latestIndexedBlockTimestamp: 0,
+        resyncRequested: false,
+      });
     });
   });
 });
