@@ -578,4 +578,50 @@ describe('TokenBalanceService', () => {
       expect(result).toHaveLength(0);
     });
   });
+
+  describe('get latest balances', () => {
+    beforeEach(async () => {
+      await service.tokenBalanceRepository.delete({
+        address: TEST_USER_ADDRESS_1,
+      });
+      await service.tokenBalanceRepository.delete({
+        address: TEST_USER_ADDRESS_2,
+      });
+      await service.create({
+        address: TEST_USER_ADDRESS_1,
+        network: 1,
+        balance: '100',
+        timeRange: '[2021-01-01,2021-01-02)',
+        blockRange: '[1000,2000)',
+      });
+      await service.create({
+        address: TEST_USER_ADDRESS_1,
+        network: 1,
+        balance: '150',
+        timeRange: '[2021-01-02,)',
+        blockRange: '[2000,)',
+      });
+      await service.create({
+        address: TEST_USER_ADDRESS_1,
+        network: 2,
+        balance: '999',
+        timeRange: '[2021-01-01,)',
+        blockRange: '[500,)',
+      });
+    });
+
+    it('returns the open range of each address on the network only', async () => {
+      const latest = await service.getLatestBalances(
+        [TEST_USER_ADDRESS_1, TEST_USER_ADDRESS_2],
+        1,
+      );
+      expect(latest).toEqual(
+        new Map([[TEST_USER_ADDRESS_1, { balance: '150', fromBlock: 2000 }]]),
+      );
+    });
+
+    it('returns an empty map for no addresses', async () => {
+      expect(await service.getLatestBalances([], 1)).toEqual(new Map());
+    });
+  });
 });
