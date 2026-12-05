@@ -101,10 +101,43 @@ SUBGRAPH_PAGINATION_LIMIT=5000
 SUBGRAPH_API_KEY=
 SUBGRAPH_API_KEY_HOSTS=
 
+DISCORD_BOT_TOKEN=
+DISCORD_ALERT_CHANNEL_ID=
+DISCORD_ALERT_MENTION_ROLE_IDS=
+DISCORD_ALERT_MENTION_USER_IDS=
+DISCORD_ALERT_SOURCE_LABEL=
+
 BLOCKCHAIN_CONFIG_FILE_NAME=test.yaml
 ```
 
 `BLOCKCHAIN_CONFIG_FILE_NAME` is the name of the file in the `config/blockchain` directory that contains the blockchain configuration.
+
+`DISCORD_BOT_TOKEN` and `DISCORD_ALERT_CHANNEL_ID` send the guard's problems to
+a Discord channel as v6-core's Discord bot: set them to the same bot token and
+alert channel id as v6-core. Alerts are off unless both are set. The aggregator
+only posts messages through Discord's REST API and never logs the bot in, so it
+doesn't interfere with v6-core's own bot connection. It alerts:
+
+- a subgraph page refused for a negative balance: an error, with the network,
+  fetch id, the first offending wallet with its block, time and balances, and
+  how many fetches in a row were refused;
+- a page stored with balances that don't add up: a warning with the same
+  details;
+- a network getting past a refused page again: one "recovered" note (a
+  warning gets none, as the rows stay stored).
+
+Each kind of problem alerts at most once per network every 30 minutes, so a
+problem that persists re-alerts every 30 minutes. After a "recovered" note a
+new refusal alerts at once; the "recovered" note itself is limited to one per
+network every 30 minutes, which bounds a network that keeps flapping. Alerts are held in memory, so a
+restart can repeat one. A failed delivery (5 s timeout, or Discord rate
+limiting) is only logged, not retried. The bot token is a secret: it is never
+logged or put in an alert.
+`DISCORD_ALERT_MENTION_ROLE_IDS` and `DISCORD_ALERT_MENTION_USER_IDS` (same as
+in v6-core) are comma-separated lists of role and user ids to @mention on
+errors (not on warnings or recoveries); entries that aren't ids are ignored.
+`DISCORD_ALERT_SOURCE_LABEL` names the deployment in each alert's footer, e.g.
+`balance-aggregator prod`.
 
 `SUBGRAPH_API_KEY` is required for any subgraph hosted on The Graph's
 decentralised gateway (`gateway.thegraph.com`), which rejects unauthenticated
@@ -189,6 +222,29 @@ than leaving them configured and failing.
   npm run lint
   ```
 
+### Re-syncing a network
+
+The aggregator resumes each network from its saved position, even when the network's `subgraphUrl` changes. If a subgraph served wrong data and has been re-deployed with corrected data, re-read that network from the start. Otherwise wallets that never move again keep their wrong balances.
+
+Run it against the same database as the service. In production, run it inside the running container, where `dist/` is already built; locally, run `npm run build` first. The script picks the database from `NODE_ENV` like the service, prints which one it targets, and never changes the schema.
+
+The flag is acted on within seconds, using the subgraph URL the service loaded at boot. So, in order:
+
+1. Deploy the corrected `subgraphUrl` and restart the service.
+2. Pause the GIVeconomy snapshot fill (`DISABLE_FILL_SNAPSHOT_BALANCE_JOB=true`), or run step 3 right after a fill run finishes. A fill already running when the balances are wiped can store zero or partial balances for good.
+3. Request the re-sync:
+
+   ```bash
+   npm run resync:request -- 10    # one or more network ids, e.g. 10 = Optimism
+   ```
+
+4. Once the network has caught up, re-enable the snapshot fill.
+
+The service keeps running throughout. The network's agent deletes that network's stored balances and re-reads it from the beginning. While it catches up:
+
+- `fetch-state/least-indexed-block-timestamp` is the minimum over all active networks, so it stays behind for every network, not just the re-synced one.
+- Latest-balance reads for that network only reflect the history re-read so far.
+
 ## 5. Deployment Process
 
 ### Environments
@@ -234,6 +290,11 @@ The project uses GitHub Actions for CI/CD. Workflows are defined in the `.github
    - Check if the subgraph is up and doesn't lag behind
    - Check if the fetch interval is correct
    - Check if the data is being fetched correctly
+
+4. **`Subgraph returned N negative balance(s)` or `... don't add up` messages**
+   - A staked balance can't be negative, so a subgraph page with a negative balance is refused: nothing of it is stored and the same page is retried on the next fetch (pages saved earlier in the same fetch are kept). An occasional error means the gateway routed that query to a faulty indexer and clears once a healthy one answers. If it repeats, the subgraph itself is broken: that network stops advancing, which also holds back `least-indexed-block-timestamp` and so the GIVpower snapshot fill for every network.
+   - Each balance change should continue the wallet's stored history (previous balance + amount = new balance). Changes that don't add up are stored as returned, with a warning. Query the subgraph for the logged wallet: if the subgraph is wrong, wait for it to be fixed; if the stored balances are wrong, re-sync that network (see "Re-syncing a network").
+   - Each message is logged in full when it first appears or its details change; while the same one repeats, a line with the count follows about once a minute.
 
 ### Logs and Debugging
 
