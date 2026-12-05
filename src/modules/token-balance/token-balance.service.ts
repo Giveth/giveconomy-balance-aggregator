@@ -50,6 +50,35 @@ export class TokenBalanceService {
   }
 
   /**
+   * Latest stored balance (the open `upper_inf` range) of each address on one
+   * network, and the block that range starts at, keyed by address. Addresses
+   * with nothing stored are absent.
+   */
+  async getLatestBalances(
+    addresses: string[],
+    network: number,
+  ): Promise<Map<string, { balance: string; fromBlock: number }>> {
+    if (addresses.length === 0) {
+      return new Map();
+    }
+    const rows = await this.tokenBalanceRepository
+      .createQueryBuilder('tokenBalance')
+      .select('tokenBalance.address', 'address')
+      .addSelect('tokenBalance.balance', 'balance')
+      .addSelect('lower("tokenBalance"."blockRange")', 'fromBlock')
+      .where('tokenBalance.network = :network', { network })
+      .andWhere('tokenBalance.address IN (:...addresses)', { addresses })
+      .andWhere('upper_inf("tokenBalance"."blockRange")')
+      .getRawMany<{ address: string; balance: string; fromBlock: number }>();
+    return new Map(
+      rows.map(row => [
+        row.address,
+        { balance: row.balance, fromBlock: Number(row.fromBlock) },
+      ]),
+    );
+  }
+
+  /**
    *
    * @param params {
    *   address: string;
