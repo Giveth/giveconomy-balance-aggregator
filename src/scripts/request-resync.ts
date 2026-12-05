@@ -22,8 +22,8 @@
  * migrations, and prints which database it targets (chosen by NODE_ENV).
  */
 import { Module } from '@nestjs/common';
-import { NestFactory } from '@nestjs/core';
 import { ConfigService } from '@nestjs/config';
+import { NestFactory } from '@nestjs/core';
 import { TypeOrmModule } from '@nestjs/typeorm';
 
 import ConfigureModule from '../modules/configure.module';
