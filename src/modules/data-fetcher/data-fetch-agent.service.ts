@@ -50,7 +50,7 @@ export class DataFetchAgentService {
         this.logger.log('All fetch agents are running');
       })
       .catch(err => {
-        this.logger.error('Error when starting fetch agents', err);
+        this.logger.error('Error when starting fetch agents', String(err));
       });
   }
 }
@@ -303,7 +303,7 @@ Fetch id ${this.fetchId} - subgraph url ${redactUrl(
           dedupeKey: this.refusalAlertKey(),
         });
       } else {
-        this.logger.error(`Error on fetch id ${this.fetchId} - `, e);
+        this.logger.error(`Error on fetch id ${this.fetchId} - `, String(e));
       }
     } finally {
       this.isRunning = false;
