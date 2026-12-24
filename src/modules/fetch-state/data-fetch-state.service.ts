@@ -23,7 +23,7 @@ export class DataFetchStateService {
    * Reset all fetch states' active status to false
    */
   async resetFetchStatesActiveStatus() {
-    await this.dataFetchStateRepository.update({}, { isActive: false });
+    await this.dataFetchStateRepository.updateAll({ isActive: false });
   }
   /**
    * Initialize a single balance fetch. It initialize the fetch state and return the fetch id if it doesn't exist.

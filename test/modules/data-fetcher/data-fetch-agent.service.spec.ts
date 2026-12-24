@@ -1,4 +1,4 @@
-import { Logger } from '@nestjs/common';
+import { ConsoleLogger, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import axios from 'axios';
 import { DiscordAlertService } from 'src/modules/alert/discord-alert.service';
@@ -301,6 +301,34 @@ describe('FetchAgent', () => {
       errorLog.mockRestore();
       now.mockRestore();
     }
+  });
+
+  it('logs a failed request without its headers, which carry the API key', async () => {
+    const output: string[] = [];
+    const capture = (chunk: unknown) => {
+      output.push(String(chunk));
+      return true;
+    };
+    const stdout = jest.spyOn(process.stdout, 'write');
+    const stderr = jest.spyOn(process.stderr, 'write');
+    stdout.mockImplementation(capture as never);
+    stderr.mockImplementation(capture as never);
+    Logger.overrideLogger(new ConsoleLogger());
+    try {
+      const { agent, graphqlClientAdapterService } = makeAgent({ pages: [] });
+      graphqlClientAdapterService.getBalanceChanges.mockRejectedValueOnce(
+        Object.assign(new Error('connect ECONNREFUSED'), {
+          config: { headers: { Authorization: 'Bearer secret-key' } },
+        }),
+      );
+      await agent.fetch();
+    } finally {
+      stdout.mockRestore();
+      stderr.mockRestore();
+    }
+
+    expect(output.join('')).toContain('connect ECONNREFUSED');
+    expect(output.join('')).not.toContain('secret-key');
   });
 
   describe('balances that do not add up', () => {

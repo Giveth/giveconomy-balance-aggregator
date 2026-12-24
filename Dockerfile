@@ -1,5 +1,5 @@
-# Use the official Node.js 18 base image
-FROM node:18
+# Use the official Node.js 24 base image
+FROM node:24
 
 # Set the working directory inside the container
 WORKDIR /usr/src/app
